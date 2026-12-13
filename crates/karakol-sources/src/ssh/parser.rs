@@ -177,7 +177,12 @@ pub fn parse_meminfo(girdi: &str) -> Result<Bellek, AyrisimHatasi> {
         let anahtar = anahtar.trim();
         if !matches!(
             anahtar,
-            "MemTotal" | "MemAvailable" | "MemFree" | "Buffers" | "Cached" | "SwapTotal"
+            "MemTotal"
+                | "MemAvailable"
+                | "MemFree"
+                | "Buffers"
+                | "Cached"
+                | "SwapTotal"
                 | "SwapFree"
         ) {
             continue;
@@ -207,7 +212,11 @@ pub fn parse_meminfo(girdi: &str) -> Result<Bellek, AyrisimHatasi> {
         toplam,
         kullanilabilir: kullanilabilir.min(toplam),
         swap_toplam,
-        swap_bos: harita.get("SwapFree").copied().unwrap_or(0).min(swap_toplam),
+        swap_bos: harita
+            .get("SwapFree")
+            .copied()
+            .unwrap_or(0)
+            .min(swap_toplam),
     })
 }
 
@@ -286,8 +295,8 @@ impl Disk {
 
 fn sanal_mi(fstype: &str) -> bool {
     const SANAL: &[&str] = &[
-        "tmpfs", "devtmpfs", "squashfs", "overlay", "efivarfs", "ramfs", "proc", "sysfs",
-        "devpts", "iso9660",
+        "tmpfs", "devtmpfs", "squashfs", "overlay", "efivarfs", "ramfs", "proc", "sysfs", "devpts",
+        "iso9660",
     ];
     SANAL.contains(&fstype)
         || fstype.starts_with("cgroup")
@@ -438,7 +447,10 @@ mod tests {
     fn stat_toplam_satiri_ve_cekirdek_sayisini_okur() {
         let o = parse_stat(STAT_1).unwrap();
         assert_eq!(o.cekirdek, 4);
-        assert_eq!(o.toplam, 5320153 + 123690 + 2144719 + 53638182 + 16683 + 25195);
+        assert_eq!(
+            o.toplam,
+            5320153 + 123690 + 2144719 + 53638182 + 16683 + 25195
+        );
         assert_eq!(o.bos, 53638182 + 16683);
     }
 
@@ -505,7 +517,10 @@ mod tests {
         let y = parse_loadavg("0.42 0.37 0.30 2/412 1893054\n").unwrap();
         assert_eq!((y.bir, y.bes, y.onbes), (0.42, 0.37, 0.30));
         for kotu in ["", "abc def ghi", "0.1 0.2", "NaN 0 0", "-1 0 0", "inf 0 0"] {
-            assert!(parse_loadavg(kotu).is_err(), "kabul edilmemeliydi: {kotu:?}");
+            assert!(
+                parse_loadavg(kotu).is_err(),
+                "kabul edilmemeliydi: {kotu:?}"
+            );
         }
         assert_eq!(parse_uptime("1234567.89 4567890.12\n").unwrap(), 1_234_567);
         assert_eq!(parse_uptime("42").unwrap(), 42);
@@ -557,7 +572,9 @@ mod tests {
     #[test]
     fn toplu_cikti_bolumlere_ayrilir() {
         let b = bolumlere_ayir(TOPLU);
-        for ad in ["stat1", "stat2", "meminfo", "loadavg", "uptime", "df", "services"] {
+        for ad in [
+            "stat1", "stat2", "meminfo", "loadavg", "uptime", "df", "services",
+        ] {
             assert!(b.contains_key(ad), "bölüm yok: {ad}");
         }
         assert!(!b.contains_key("end"));
@@ -573,7 +590,9 @@ mod tests {
         assert!(b.contains_key("uptime"));
         assert!(!b.contains_key("df"));
         // end'den sonrası yok sayılır
-        let b = bolumlere_ayir("@@KARAKOL:a@@\nx\n@@KARAKOL:end@@\n@@KARAKOL:b@@\ny\n@@KARAKOL:end@@\n");
+        let b = bolumlere_ayir(
+            "@@KARAKOL:a@@\nx\n@@KARAKOL:end@@\n@@KARAKOL:b@@\ny\n@@KARAKOL:end@@\n",
+        );
         assert_eq!(b.len(), 1);
     }
 }

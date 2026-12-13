@@ -150,9 +150,7 @@ pub fn degerlendir(
                 .find(|s| s.ad == *istenen || s.ad == istenen.trim_end_matches(".service"));
             match durum {
                 Some(s) if s.calisiyor() => {}
-                Some(s) => sonuc
-                    .durmus_servisler
-                    .push((istenen.clone(), s.aciklama())),
+                Some(s) => sonuc.durmus_servisler.push((istenen.clone(), s.aciklama())),
                 None => sonuc
                     .durmus_servisler
                     .push((istenen.clone(), "çıktıda yok".to_owned())),
@@ -219,7 +217,11 @@ pub fn durum_uret(m: &Metrikler, d: &Degerlendirme) -> Durum {
     }
 
     let mut parmak: Vec<String> = d.ihlaller.iter().map(|i| i.kural.clone()).collect();
-    parmak.extend(d.durmus_servisler.iter().map(|(ad, _)| format!("servis:{ad}")));
+    parmak.extend(
+        d.durmus_servisler
+            .iter()
+            .map(|(ad, _)| format!("servis:{ad}")),
+    );
     parmak.sort();
 
     let mut durum = Durum::yeni(kod, etiket, sinif).parmak_izi_ile(parmak.join("|"));
@@ -312,7 +314,9 @@ mod tests {
     fn disk_esigi_en_dolu_diski_veya_belirli_baglamayi_olcer() {
         let m = fixture_metrikleri();
         // /dev/sda1 (~%42), /boot/efi (~%6), /mnt/yedek diski (~%24)
-        let genel = m.deger(&EsikKurali::coz("disk_kullanim > 0").unwrap()).unwrap();
+        let genel = m
+            .deger(&EsikKurali::coz("disk_kullanim > 0").unwrap())
+            .unwrap();
         assert_eq!(genel.round(), 42.0);
         let efi = m
             .deger(&EsikKurali::coz("disk_kullanim:/boot/efi > 0").unwrap())

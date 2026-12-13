@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Shidori Homelab Durumu</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--kart:#fff;--yazi:#1a1f2b;--soluk:#667085;--cizgi:#e3e6eb;--s:#2eb872;--u:#f0a020;--k:#e5484d;--b:#b6bcc8}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1116;--kart:#161b22;--yazi:#e6e9ef;--soluk:#8b95a7;--cizgi:#262d38;--b:#4a5262}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--yazi);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:32px 16px 48px}h1{font-size:1.6rem;margin:0 0 4px}.aciklama{color:var(--soluk);margin:0 0 20px}
+.genel{display:flex;align-items:center;gap:10px;padding:14px 16px;border-radius:10px;color:#fff;font-weight:600;margin-bottom:20px}
+.genel.s{background:var(--s)}.genel.u{background:var(--u)}.genel.k{background:var(--k)}.genel.b{background:var(--b);color:#1a1f2b}
+.kart{background:var(--kart);border:1px solid var(--cizgi);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+.ust{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}.ad{font-weight:600}.tur{color:var(--soluk);font-size:.8rem;margin-left:6px;text-transform:uppercase;letter-spacing:.04em}
+.rozet{font-size:.8rem;font-weight:600;padding:2px 8px;border-radius:999px;color:#fff}.rozet.s{background:var(--s)}.rozet.u{background:var(--u)}.rozet.k{background:var(--k)}.rozet.b{background:var(--b);color:#1a1f2b}
+.etiket{color:var(--soluk);font-size:.9rem;margin:2px 0 8px;overflow-wrap:anywhere}
+.cubuk{display:flex;gap:2px;height:28px;align-items:stretch}.cubuk i{flex:1 1 0;min-width:1px;border-radius:2px;background:var(--cizgi)}
+.cubuk i.s{background:var(--s)}.cubuk i.u{background:var(--u)}.cubuk i.k{background:var(--k)}.cubuk i.b{background:var(--b)}
+.alt{display:flex;justify-content:space-between;color:var(--soluk);font-size:.78rem;margin-top:6px;gap:8px;flex-wrap:wrap}
+h2{font-size:1.1rem;margin:28px 0 10px}.olay{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--cizgi);font-size:.9rem}.olay:first-of-type{border-top:0}
+.nokta{flex:none;width:10px;height:10px;border-radius:50%;margin-top:7px}.nokta.s{background:var(--s)}.nokta.u{background:var(--u)}.nokta.k{background:var(--k)}.nokta.b{background:var(--b)}
+.olay time{color:var(--soluk);font-size:.78rem;display:block}.bos{color:var(--soluk)}
+footer{margin-top:32px;color:var(--soluk);font-size:.8rem;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<h1>Shidori Homelab Durumu</h1>
+<p class="aciklama">Herkese açık servislerin canlı durumu.</p>
+<div class="genel k" role="status">Bazı sistemlerde kesinti var</div>
+<section class="kart">
+<div class="ust"><div><span class="ad">Ana site</span><span class="tur">http</span></div><span class="rozet s">Çalışıyor</span></div>
+<div class="etiket">HTTP 200 OK</div>
+<div class="cubuk" aria-hidden="true"><i class="s" title="2026-12-13 08:20 UTC · Çalışıyor · 120 ms"></i><i class="k" title="2026-12-13 08:30 UTC · Kesinti · 3000 ms"></i><i class="k" title="2026-12-13 08:40 UTC · Kesinti · 3000 ms"></i><i class="b" title="2026-12-13 08:50 UTC · Bilinmiyor"></i><i class="s" title="2026-12-13 09:00 UTC · Çalışıyor · 160 ms"></i><i class="s" title="2026-12-13 09:10 UTC · Çalışıyor · 170 ms"></i><i class="s" title="2026-12-13 09:20 UTC · Çalışıyor · 180 ms"></i><i class="s" title="2026-12-13 09:30 UTC · Çalışıyor · 190 ms"></i><i class="s" title="2026-12-13 09:40 UTC · Çalışıyor · 200 ms"></i><i class="s" title="2026-12-13 09:50 UTC · Çalışıyor · 210 ms"></i><i class="s" title="2026-12-13 10:00 UTC · Çalışıyor · 220 ms"></i><i class="s" title="2026-12-13 10:10 UTC · Çalışıyor · 230 ms"></i></div>
+<div class="alt"><span>%84.62 çalışma süresi (son 30 gün)</span><span>ort. 172 ms · son kontrol 2026-12-13 11:55 UTC</span></div>
+</section>
+<section class="kart">
+<div class="ust"><div><span class="ad">alan-adi</span><span class="tur">domain</span></div><span class="rozet s">Çalışıyor</span></div>
+<div class="etiket">example.com: Kayıtlı (Aktif)</div>
+<div class="cubuk" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="s" title="2026-12-13 08:00 UTC · Çalışıyor · 850 ms"></i></div>
+<div class="alt"><span>%100.00 çalışma süresi (son 30 gün)</span><span>ort. 850 ms · son kontrol 2026-12-13 11:20 UTC</span></div>
+</section>
+<section class="kart">
+<div class="ust"><div><span class="ad">Ana sunucu</span><span class="tur">ssh</span></div><span class="rozet u">Uyarı</span></div>
+<div class="etiket">Uyarı: ram_kullanim &gt; 80 (şu an 83.4)</div>
+<div class="cubuk" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="u" title="2026-12-13 10:00 UTC · Uyarı · 1200 ms"></i><i class="u" title="2026-12-13 10:30 UTC · Uyarı · 1201 ms"></i><i class="u" title="2026-12-13 11:00 UTC · Uyarı · 1202 ms"></i><i class="u" title="2026-12-13 11:30 UTC · Uyarı · 1203 ms"></i></div>
+<div class="alt"><span>%100.00 çalışma süresi (son 30 gün)</span><span>ort. 1202 ms · son kontrol 2026-12-13 11:58 UTC</span></div>
+</section>
+<section class="kart">
+<div class="ust"><div><span class="ad">mc-sunucu</span><span class="tur">minecraft</span></div><span class="rozet k">Kesinti</span></div>
+<div class="etiket">Çevrimdışı (play.example.net:25565)</div>
+<div class="cubuk" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="k" title="2026-12-13 08:00 UTC · Kesinti"></i></div>
+<div class="alt"><span>%0.00 çalışma süresi (son 30 gün)</span><span>son kontrol 2026-12-13 08:00 UTC (güncel değil)</span></div>
+</section>
+<section class="kart">
+<div class="ust"><div><span class="ad">henuz-yok</span><span class="tur">http</span></div><span class="rozet b">Bilinmiyor</span></div>
+<div class="etiket">Henüz kontrol edilmedi</div>
+<div class="cubuk" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="alt"><span>çalışma süresi verisi yok</span><span></span></div>
+</section>
+<h2>Olay geçmişi</h2>
+<section class="kart">
+<div class="olay"><span class="nokta u"></span><div><strong>Ana sunucu</strong> — İlk tespit: Uyarı: ram_kullanim &gt; 80 (şu an 83.4)<time datetime="2026-12-13T10:00:00Z">2026-12-13 10:00 UTC</time></div></div>
+<div class="olay"><span class="nokta s"></span><div><strong>Ana site</strong> — Beklenmeyen HTTP 503 -&gt; HTTP 200 OK<time datetime="2026-12-13T09:01:00Z">2026-12-13 09:01 UTC</time></div></div>
+<div class="olay"><span class="nokta k"></span><div><strong>Ana site</strong> — HTTP 200 OK -&gt; Beklenmeyen HTTP 503<time datetime="2026-12-13T08:31:00Z">2026-12-13 08:31 UTC</time></div></div>
+<div class="olay"><span class="nokta s"></span><div><strong>alan-adi</strong> — İlk tespit: example.com: Kayıtlı (Aktif)<time datetime="2026-12-13T08:00:00Z">2026-12-13 08:00 UTC</time></div></div>
+<div class="olay"><span class="nokta s"></span><div><strong>Ana site</strong> — İlk tespit: HTTP 200 OK<time datetime="2026-12-13T08:00:00Z">2026-12-13 08:00 UTC</time></div></div>
+</section>
+<footer>Son güncelleme: 2026-12-13 12:00 UTC · <a href="status.json">status.json</a> · Karakol ile üretildi</footer>
+</main>
+</body>
+</html>

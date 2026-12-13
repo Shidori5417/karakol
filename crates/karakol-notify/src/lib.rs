@@ -212,10 +212,7 @@ impl BildirimDagitici {
     }
 
     /// Olayı tüm etkin kanallara gönderir; bir kanalın hatası diğerlerini durdurmaz.
-    pub async fn olay_gonder_hatalarla(
-        &self,
-        olay: &Olay,
-    ) -> Vec<(&'static str, BildirimHatasi)> {
+    pub async fn olay_gonder_hatalarla(&self, olay: &Olay) -> Vec<(&'static str, BildirimHatasi)> {
         let mut hatalar = Vec::new();
         for (sablon, kanal) in &self.kanallar {
             let aktif_sablon = if sablon.is_empty() {
@@ -349,7 +346,11 @@ mod tests {
         Olay::durum_degisti(
             "web",
             "http",
-            Some(Durum::yeni("erisim_var", "HTTP 200 OK", DurumSinifi::Saglikli)),
+            Some(Durum::yeni(
+                "erisim_var",
+                "HTTP 200 OK",
+                DurumSinifi::Saglikli,
+            )),
             Durum::yeni("durum_503", "Beklenmeyen HTTP 503", DurumSinifi::Kritik),
             Utc::now(),
         )
@@ -386,9 +387,21 @@ mod tests {
         assert_eq!(*alinan.lock().unwrap(), ["[http] kritik"]);
 
         // tek kanala gönderim: kuyruk yeniden denemesi bunu kullanır
-        assert!(Dagitici::kanala_gonder(&dagitici, "iyi", &olay()).await.is_ok());
-        assert!(Dagitici::kanala_gonder(&dagitici, "bozuk", &olay()).await.is_err());
-        assert!(Dagitici::kanala_gonder(&dagitici, "yok", &olay()).await.is_err());
+        assert!(
+            Dagitici::kanala_gonder(&dagitici, "iyi", &olay())
+                .await
+                .is_ok()
+        );
+        assert!(
+            Dagitici::kanala_gonder(&dagitici, "bozuk", &olay())
+                .await
+                .is_err()
+        );
+        assert!(
+            Dagitici::kanala_gonder(&dagitici, "yok", &olay())
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

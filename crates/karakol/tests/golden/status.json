@@ -1,0 +1,213 @@
+{
+  "surum": 1,
+  "baslik": "Shidori Homelab Durumu",
+  "aciklama": "Herkese açık servislerin canlı durumu.",
+  "olusturma": "2026-12-13T12:00:00Z",
+  "genel": {
+    "sinif": "kritik",
+    "ozet": "Bazı sistemlerde kesinti var",
+    "toplam": 5,
+    "saglikli": 2,
+    "uyari": 1,
+    "kritik": 1,
+    "bilinmiyor": 1
+  },
+  "kaynaklar": [
+    {
+      "ad": "Ana site",
+      "tur": "http",
+      "sinif": "saglikli",
+      "etiket": "HTTP 200 OK",
+      "son_kontrol": "2026-12-13T11:55:00Z",
+      "bayat": false,
+      "uptime_yuzde": 84.62,
+      "uptime_gun": 30,
+      "ort_gecikme_ms": 172,
+      "kontroller": [
+        {
+          "z": "2026-12-13T08:20:00Z",
+          "s": "saglikli",
+          "g": 120
+        },
+        {
+          "z": "2026-12-13T08:30:00Z",
+          "s": "kritik",
+          "g": 3000
+        },
+        {
+          "z": "2026-12-13T08:40:00Z",
+          "s": "kritik",
+          "g": 3000
+        },
+        {
+          "z": "2026-12-13T08:50:00Z",
+          "s": "bilinmiyor",
+          "g": null
+        },
+        {
+          "z": "2026-12-13T09:00:00Z",
+          "s": "saglikli",
+          "g": 160
+        },
+        {
+          "z": "2026-12-13T09:10:00Z",
+          "s": "saglikli",
+          "g": 170
+        },
+        {
+          "z": "2026-12-13T09:20:00Z",
+          "s": "saglikli",
+          "g": 180
+        },
+        {
+          "z": "2026-12-13T09:30:00Z",
+          "s": "saglikli",
+          "g": 190
+        },
+        {
+          "z": "2026-12-13T09:40:00Z",
+          "s": "saglikli",
+          "g": 200
+        },
+        {
+          "z": "2026-12-13T09:50:00Z",
+          "s": "saglikli",
+          "g": 210
+        },
+        {
+          "z": "2026-12-13T10:00:00Z",
+          "s": "saglikli",
+          "g": 220
+        },
+        {
+          "z": "2026-12-13T10:10:00Z",
+          "s": "saglikli",
+          "g": 230
+        }
+      ]
+    },
+    {
+      "ad": "alan-adi",
+      "tur": "domain",
+      "sinif": "saglikli",
+      "etiket": "example.com: Kayıtlı (Aktif)",
+      "son_kontrol": "2026-12-13T11:20:00Z",
+      "bayat": false,
+      "uptime_yuzde": 100.0,
+      "uptime_gun": 30,
+      "ort_gecikme_ms": 850,
+      "kontroller": [
+        {
+          "z": "2026-12-13T08:00:00Z",
+          "s": "saglikli",
+          "g": 850
+        }
+      ]
+    },
+    {
+      "ad": "Ana sunucu",
+      "tur": "ssh",
+      "sinif": "uyari",
+      "etiket": "Uyarı: ram_kullanim > 80 (şu an 83.4)",
+      "son_kontrol": "2026-12-13T11:58:00Z",
+      "bayat": false,
+      "uptime_yuzde": 100.0,
+      "uptime_gun": 30,
+      "ort_gecikme_ms": 1202,
+      "kontroller": [
+        {
+          "z": "2026-12-13T10:00:00Z",
+          "s": "uyari",
+          "g": 1200
+        },
+        {
+          "z": "2026-12-13T10:30:00Z",
+          "s": "uyari",
+          "g": 1201
+        },
+        {
+          "z": "2026-12-13T11:00:00Z",
+          "s": "uyari",
+          "g": 1202
+        },
+        {
+          "z": "2026-12-13T11:30:00Z",
+          "s": "uyari",
+          "g": 1203
+        }
+      ]
+    },
+    {
+      "ad": "mc-sunucu",
+      "tur": "minecraft",
+      "sinif": "kritik",
+      "etiket": "Çevrimdışı (play.example.net:25565)",
+      "son_kontrol": "2026-12-13T08:00:00Z",
+      "bayat": true,
+      "uptime_yuzde": 0.0,
+      "uptime_gun": 30,
+      "ort_gecikme_ms": null,
+      "kontroller": [
+        {
+          "z": "2026-12-13T08:00:00Z",
+          "s": "kritik",
+          "g": null
+        }
+      ]
+    },
+    {
+      "ad": "henuz-yok",
+      "tur": "http",
+      "sinif": "bilinmiyor",
+      "etiket": "Henüz kontrol edilmedi",
+      "son_kontrol": null,
+      "bayat": false,
+      "uptime_yuzde": null,
+      "uptime_gun": 30,
+      "ort_gecikme_ms": null,
+      "kontroller": []
+    }
+  ],
+  "olaylar": [
+    {
+      "zaman": "2026-12-13T10:00:00Z",
+      "kaynak": "Ana sunucu",
+      "onceki": null,
+      "yeni": "Uyarı: ram_kullanim > 80 (şu an 83.4)",
+      "sinif": "uyari",
+      "ozet": "İlk tespit: Uyarı: ram_kullanim > 80 (şu an 83.4)"
+    },
+    {
+      "zaman": "2026-12-13T09:01:00Z",
+      "kaynak": "Ana site",
+      "onceki": "Beklenmeyen HTTP 503",
+      "yeni": "HTTP 200 OK",
+      "sinif": "saglikli",
+      "ozet": "Beklenmeyen HTTP 503 -> HTTP 200 OK"
+    },
+    {
+      "zaman": "2026-12-13T08:31:00Z",
+      "kaynak": "Ana site",
+      "onceki": "HTTP 200 OK",
+      "yeni": "Beklenmeyen HTTP 503",
+      "sinif": "kritik",
+      "ozet": "HTTP 200 OK -> Beklenmeyen HTTP 503"
+    },
+    {
+      "zaman": "2026-12-13T08:00:00Z",
+      "kaynak": "alan-adi",
+      "onceki": null,
+      "yeni": "example.com: Kayıtlı (Aktif)",
+      "sinif": "saglikli",
+      "ozet": "İlk tespit: example.com: Kayıtlı (Aktif)"
+    },
+    {
+      "zaman": "2026-12-13T08:00:00Z",
+      "kaynak": "Ana site",
+      "onceki": null,
+      "yeni": "HTTP 200 OK",
+      "sinif": "saglikli",
+      "ozet": "İlk tespit: HTTP 200 OK"
+    }
+  ]
+}

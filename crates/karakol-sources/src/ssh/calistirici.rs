@@ -195,7 +195,9 @@ impl SshCalistirici for SistemSshCalistirici {
             Ok((stdout, stderr, durum)) => Ok(SshCikti {
                 stdout,
                 stderr,
-                cikis: durum.map_err(|e| SshHatasi::Baslatma(e.to_string()))?.code(),
+                cikis: durum
+                    .map_err(|e| SshHatasi::Baslatma(e.to_string()))?
+                    .code(),
             }),
             // `kill_on_drop` süreci sonlandırır.
             Err(_) => Err(SshHatasi::ZamanAsimi(zaman_asimi)),

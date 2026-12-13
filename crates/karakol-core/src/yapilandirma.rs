@@ -422,7 +422,10 @@ impl Yapilandirma {
                         );
                     }
                     if *zaman_asimi_sn == 0 || *zaman_asimi_sn > 300 {
-                        bail!("'{}' için zaman_asimi_sn 1 ile 300 arasında olmalıdır", k.ad);
+                        bail!(
+                            "'{}' için zaman_asimi_sn 1 ile 300 arasında olmalıdır",
+                            k.ad
+                        );
                     }
                     for s in servisler {
                         if !gecerli_servis_adi(s) {

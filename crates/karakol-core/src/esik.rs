@@ -76,8 +76,8 @@ impl EsikKurali {
             return Err(EsikHatasi::Bos);
         }
         // Önce iki karakterli işleçler aranmalı (">=" içindeki ">" ile karışmasın).
-        let (konum, islec, uzunluk) = bul_islec(temiz)
-            .ok_or_else(|| EsikHatasi::IslecYok(temiz.to_owned()))?;
+        let (konum, islec, uzunluk) =
+            bul_islec(temiz).ok_or_else(|| EsikHatasi::IslecYok(temiz.to_owned()))?;
         let sol = temiz[..konum].trim();
         let sag = temiz[konum + uzunluk..].trim().trim_end_matches('%').trim();
         if sol.is_empty() {
@@ -89,7 +89,10 @@ impl EsikKurali {
             .filter(|v: &f64| v.is_finite())
             .ok_or_else(|| EsikHatasi::DegerGecersiz(temiz.to_owned()))?;
         let (metrik, parametre) = match sol.split_once(':') {
-            Some((m, p)) => (m.trim(), Some(p.trim().to_owned()).filter(|p| !p.is_empty())),
+            Some((m, p)) => (
+                m.trim(),
+                Some(p.trim().to_owned()).filter(|p| !p.is_empty()),
+            ),
             None => (sol, None),
         };
         if metrik.is_empty()
@@ -179,7 +182,11 @@ mod tests {
 
     #[test]
     fn kucuk_esit_ve_esitlik() {
-        assert!(EsikKurali::coz("uptime_saat < 1").unwrap().tetiklenir_mi(0.5));
+        assert!(
+            EsikKurali::coz("uptime_saat < 1")
+                .unwrap()
+                .tetiklenir_mi(0.5)
+        );
         assert!(EsikKurali::coz("load1 <= 2").unwrap().tetiklenir_mi(2.0));
         assert!(EsikKurali::coz("load1 == 2").unwrap().tetiklenir_mi(2.0));
         assert!(EsikKurali::coz("load1 != 2").unwrap().tetiklenir_mi(3.0));

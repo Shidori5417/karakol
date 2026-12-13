@@ -11,8 +11,8 @@ use tokio::task::{Id, JoinSet};
 use tokio::time::{MissedTickBehavior, interval, timeout};
 use tracing::{debug, info, warn};
 
-use crate::dagitici::Dagitici;
 use crate::cekirdek::{Durum, DurumSinifi, Kaynak, Olay};
+use crate::dagitici::Dagitici;
 use crate::depo::{Depo, KontrolKaydi, SaklamaPolitikasi};
 use crate::yapilandirma::Yapilandirma;
 

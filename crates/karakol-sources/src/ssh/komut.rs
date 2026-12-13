@@ -6,8 +6,8 @@ use karakol_core::yapilandirma::gecerli_servis_adi;
 
 use super::metrik::Metrikler;
 use super::parser::{
-    AYRAC_ON_EK, AYRAC_SON_EK, AyrisimHatasi, bolumlere_ayir, cpu_yuzde, parse_df,
-    parse_loadavg, parse_meminfo, parse_servisler, parse_stat, parse_uptime,
+    AYRAC_ON_EK, AYRAC_SON_EK, AyrisimHatasi, bolumlere_ayir, cpu_yuzde, parse_df, parse_loadavg,
+    parse_meminfo, parse_servisler, parse_stat, parse_uptime,
 };
 
 /// Toplu komut çıktısı, bölümlerine ayrılmış hâliyle.
@@ -63,7 +63,11 @@ pub fn komut_olustur(servisler: &[String]) -> String {
     bolum(&mut s, "df", "df -P -B1 -T");
 
     let mut adlar: Vec<&str> = Vec::new();
-    for ad in servisler.iter().map(String::as_str).filter(|a| gecerli_servis_adi(a)) {
+    for ad in servisler
+        .iter()
+        .map(String::as_str)
+        .filter(|a| gecerli_servis_adi(a))
+    {
         if !adlar.contains(&ad) {
             adlar.push(ad);
         }
@@ -94,7 +98,9 @@ pub(super) fn metrikleri_cikar(toplu: &Toplu, servis_istendi: bool) -> Metrikler
             m.cekirdek = Some(b.cekirdek).filter(|&n| n > 0);
             match cpu_yuzde(&a, &b) {
                 Some(y) => m.cpu_yuzde = Some(y),
-                None => m.uyarilar.push("cpu: örnekler karşılaştırılamadı".to_owned()),
+                None => m
+                    .uyarilar
+                    .push("cpu: örnekler karşılaştırılamadı".to_owned()),
             }
         }
         (Err(e), _) | (_, Err(e)) => m.uyarilar.push(uyar("cpu", e)),

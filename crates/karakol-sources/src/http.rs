@@ -90,9 +90,11 @@ impl Kaynak for HttpKaynak {
                     AgHatasi::ZamanAsimi => "zaman aşımı".to_owned(),
                     AgHatasi::Tasima(m) => m,
                 };
-                return Ok(Durum::yeni("erisilemiyor", "Erişilemiyor", DurumSinifi::Kritik)
-                    .detay_ekle("url", &self.url)
-                    .detay_ekle("neden", neden));
+                return Ok(
+                    Durum::yeni("erisilemiyor", "Erişilemiyor", DurumSinifi::Kritik)
+                        .detay_ekle("url", &self.url)
+                        .detay_ekle("neden", neden),
+                );
             }
         };
 
@@ -238,7 +240,12 @@ mod tests {
             .mount(&server)
             .await;
 
-        let k = kaynak(format!("{}/saglik", server.uri()), vec![200, 204], false, None);
+        let k = kaynak(
+            format!("{}/saglik", server.uri()),
+            vec![200, 204],
+            false,
+            None,
+        );
         assert_eq!(k.kontrol().await.unwrap().kod, "erisim_var");
 
         let k = kaynak(
@@ -273,7 +280,10 @@ mod tests {
         let d = k.kontrol().await.unwrap();
         assert_eq!(d.kod, "erisilemiyor");
         assert_eq!(d.sinif, DurumSinifi::Kritik);
-        assert_eq!(d.detaylar.get("neden").map(String::as_str), Some("zaman aşımı"));
+        assert_eq!(
+            d.detaylar.get("neden").map(String::as_str),
+            Some("zaman aşımı")
+        );
 
         // Hiçbir şeyin dinlemediği yerel port: bağlantı reddedilir.
         let bos = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

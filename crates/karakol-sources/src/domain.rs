@@ -522,12 +522,18 @@ mod fixture_testleri {
             k.kayit_tarihi,
             Some(Utc.with_ymd_and_hms(2019, 8, 14, 4, 0, 0).unwrap())
         );
-        assert!(k.durumlar.contains(&"client transfer prohibited".to_owned()));
+        assert!(
+            k.durumlar
+                .contains(&"client transfer prohibited".to_owned())
+        );
 
         let d = durumu_hesapla("ornek.com", &k, 30, simdi());
         assert_eq!(d.kod, "aktif");
         assert_eq!(d.sinif, DurumSinifi::Saglikli);
-        assert_eq!(d.detaylar.get("bitis").map(String::as_str), Some("2030-08-13"));
+        assert_eq!(
+            d.detaylar.get("bitis").map(String::as_str),
+            Some("2030-08-13")
+        );
     }
 
     #[test]

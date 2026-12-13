@@ -114,8 +114,7 @@ impl SshKaynak {
     }
 
     fn ulasilamiyor(neden: impl Into<String>) -> Durum {
-        Durum::yeni("ulasilamiyor", "Ulaşılamıyor", DurumSinifi::Kritik)
-            .detay_ekle("neden", neden)
+        Durum::yeni("ulasilamiyor", "Ulaşılamıyor", DurumSinifi::Kritik).detay_ekle("neden", neden)
     }
 }
 
@@ -260,7 +259,14 @@ mod tests {
         assert_eq!(d.detaylar["load"], "0.42 0.37 0.30");
         assert_eq!(d.detaylar["uptime"], "14g 6s");
         assert!(d.detaylar["diskler"].starts_with("/=42%"));
-        assert!(c.son_komut.lock().unwrap().as_ref().unwrap().contains("df -P"));
+        assert!(
+            c.son_komut
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .contains("df -P")
+        );
     }
 
     #[tokio::test]
@@ -346,7 +352,9 @@ mod tests {
     fn gecersiz_kural_ve_bilinmeyen_metrik_olusturmada_reddedilir() {
         let c = Sahte::yeni(vec![]);
         assert!(kaynak(c.clone(), &[], &["disk_kullanim 90"], &[]).is_err());
-        let hata = kaynak(c.clone(), &[], &["sicaklik > 80"], &[]).err().unwrap();
+        let hata = kaynak(c.clone(), &[], &["sicaklik > 80"], &[])
+            .err()
+            .unwrap();
         assert!(hata.to_string().contains("bilinmeyen metrik"), "{hata}");
         assert!(kaynak(c, &[], &[], &["cpu_kullanim:0 > 1"]).is_err());
     }
@@ -355,15 +363,21 @@ mod tests {
     fn stderr_siniflandirmasi() {
         use BaglantiSonucu::*;
         assert!(matches!(
-            baglanti_hatasini_siniflandir("ssh: Could not resolve hostname x: Name or service not known"),
+            baglanti_hatasini_siniflandir(
+                "ssh: Could not resolve hostname x: Name or service not known"
+            ),
             Ulasilamiyor(_)
         ));
         assert!(matches!(
-            baglanti_hatasini_siniflandir("kex_exchange_identification: Connection closed by remote host"),
+            baglanti_hatasini_siniflandir(
+                "kex_exchange_identification: Connection closed by remote host"
+            ),
             Ulasilamiyor(_)
         ));
         assert!(matches!(
-            baglanti_hatasini_siniflandir("@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@"),
+            baglanti_hatasini_siniflandir(
+                "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@"
+            ),
             Yapilandirma(_)
         ));
         assert!(matches!(
