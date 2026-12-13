@@ -1,0 +1,17 @@
+# Örnek: daemon + periyodik durum sayfası üretimi. `docker compose -f docker-compose.example.yml up -d`
+services:
+  karakol:
+    build: .
+    restart: unless-stopped
+    env_file: [.env]            # KARAKOL_DISCORD_WEBHOOK vb. (repoya koymayın)
+    volumes:
+      - ./data:/data
+      - ./karakol.toml:/config/karakol.toml:ro
+      - ./ssh:/home/karakol/.ssh:ro   # id_ed25519 + known_hosts (ssh kaynağı kullanıyorsanız)
+  durum-sayfasi:
+    build: .
+    restart: unless-stopped
+    entrypoint: ["sh", "-c", "while true; do karakol -c /config/karakol.toml export-status --cikti /data/public; sleep 300; done"]
+    volumes:
+      - ./data:/data
+      - ./karakol.toml:/config/karakol.toml:ro

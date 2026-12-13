@@ -1,0 +1,17 @@
+[Unit]
+Description=Karakol statik durum sayfasını üretir (export-status)
+After=karakol.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/karakol -c /etc/karakol/karakol.toml export-status --cikti /var/lib/karakol/public
+User=karakol
+Group=karakol
+StateDirectory=karakol
+WorkingDirectory=/var/lib/karakol
+UMask=0022
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes

@@ -1,0 +1,109 @@
+# Karakol örnek yapılandırması — `karakol.toml` olarak kopyalayıp düzenleyin.
+# Gizli değerler (webhook, bot token, ntfy token) ortam değişkeniyle verilmelidir;
+# bkz. deploy/karakol.env.example. Göreli yollar çalışma dizinine göredir.
+
+[genel]
+log_seviyesi = "info"               # trace | debug | info | warn | error
+istek_zaman_asimi_ms = 8000         # http / domain / minecraft için süre sınırı
+es_zamanlilik = 8                   # aynı anda en fazla kaç kontrol
+rdap_onbellek_yolu = "data/rdap-dns.json"
+
+[zamanlayici]
+varsayilan_aralik_sn = 60           # kaynak aralik_sn belirtmezse kullanılır
+jitter_yuzde = 10                   # ±%10 rastgele kaydırma
+backoff_taban_sn = 15               # kontrol hatasından sonra ilk bekleme
+backoff_azami_sn = 600              # üstel backoff tavanı
+ardisik_hata_uyarisi = 3            # art arda N kontrol hatasında uyarı olayı (0 = kapalı)
+tarama_adimi_sn = 5                 # zamanlayıcının vade tarama sıklığı
+
+[veritabani]
+yol = "data/karakol.db"
+saklama_gun = 30                    # durum geçmişi ve kontrol kayıtları için (0 = sınırsız)
+azami_kayit = 50000                 # tutulacak en fazla durum geçişi (0 = sınırsız)
+azami_kontrol = 200000              # tutulacak en fazla kontrol (uptime) kaydı (0 = sınırsız)
+
+# `karakol export-status` ile üretilen herkese açık sayfa
+[durum_sayfasi]
+baslik = "Karakol Durum"
+aciklama = "Servislerin canlı durumu."
+kontrol_sayisi = 90                 # her kaynağın çubuğunda gösterilen son kontrol sayısı
+olay_sayisi = 30                    # olay geçmişinde gösterilen kayıt
+uptime_gun = 30                     # uptime yüzdesinin penceresi
+
+[bildirim]
+# Yer tutucular: {kaynak} {tur} {onceki} {yeni} {onceki_kod} {yeni_kod} {sinif}
+#                {ozet} {zaman} {detay.<anahtar>}
+sablon = "[{tur}] {kaynak}: {onceki} -> {yeni}\n{ozet}\nZaman: {zaman}"
+ilk_tespitte_bildir = false         # true ise ilk kontrolde de bildirim gönderilir
+
+[bildirim.discord]
+etkin = false
+webhook_env = "KARAKOL_DISCORD_WEBHOOK"
+mention = ""                        # örn: "<@123456789012345678>"
+
+[bildirim.telegram]
+etkin = false
+token_env = "KARAKOL_TELEGRAM_TOKEN"
+chat_id = "123456789"
+
+[bildirim.ntfy]
+etkin = false
+sunucu = "https://ntfy.sh"
+konu = "karakol-uyarilari"
+token_env = "KARAKOL_NTFY_TOKEN"    # isteğe bağlı
+
+# ------------------------------------------------------------------
+# İzlenen kaynaklar
+# ------------------------------------------------------------------
+
+[[kaynaklar]]
+ad = "ana-site"
+gorunen_ad = "Ana site"             # durum sayfasında görünen ad (varsayılan: ad)
+tur = "http"
+url = "https://example.com/"
+metod = "GET"                       # GET | HEAD
+beklenen_durumlar = [200]
+icerik_izle = false                 # true: gövde SHA-256 değişince olay üretir
+# icerik_deseni = "\"status\":\"ok\"" # regex; eşleşmezse "uyarı"
+aralik_sn = 30
+onay_sayisi = 2                     # durum değişimi için 2 ardışık doğrulama (flapping'e karşı)
+
+[[kaynaklar]]
+ad = "alan-adim"
+tur = "domain"
+domain = "example.com"              # RDAP ile kayıt durumu ve bitiş tarihi
+bitis_uyari_gun = 30                # bitişe <= 30 gün kala "uyarı"
+aralik_sn = 3600
+
+[[kaynaklar]]
+ad = "survival-mc"
+tur = "minecraft"
+adres = "play.example.net"
+port = 25565
+srv_cozumle = true                  # _minecraft._tcp.<adres> SRV kaydı
+oyuncu_degisimi_bildir = false      # true: oyuncu sayısı değişimi de olay üretir
+aralik_sn = 60
+
+# Agent'sız sunucu sağlığı: sistemdeki `ssh` ile tek komut, uzak sunucuya hiçbir şey kurulmaz.
+# Anahtar/ssh-agent ile giriş gerekir; parola istenmez (BatchMode).
+[[kaynaklar]]
+ad = "vds-ana"
+tur = "ssh"
+host = "203.0.113.10"               # veya ~/.ssh/config'teki bir Host takma adı
+port = 22
+kullanici = "izleme"
+# anahtar = "/etc/karakol/id_ed25519"
+host_anahtari = "siki"              # siki: bilinmeyen host reddedilir | yeni_kabul: ilk bağlantıda kabul
+zaman_asimi_sn = 20
+servisler = ["nginx", "postgresql"] # çalışmıyorsa kritik
+esikler = [                         # aşılırsa "kritik"
+  "disk_kullanim > 90",
+  "cpu_kullanim > 95",
+]
+uyari_esikleri = [                  # aşılırsa "uyarı"
+  "ram_kullanim > 85",
+  "load1 > 8",
+  "disk_kullanim:/mnt/yedek > 85",  # belirli bir bağlama noktası
+]
+aralik_sn = 60
+durum_sayfasinda = false            # bu kaynak herkese açık sayfada görünmesin

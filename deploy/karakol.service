@@ -1,0 +1,54 @@
+[Unit]
+Description=Karakol - homelab izleme, bildirim ve durum sayfası daemon'u
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/karakol -c /etc/karakol/karakol.toml calistir
+
+# Kurulum (bir kez):
+#   useradd --system --home-dir /var/lib/karakol --shell /usr/sbin/nologin karakol
+#   ssh kaynağı için: /var/lib/karakol/.ssh/ altına anahtar ve known_hosts koyun
+#   (sahibi karakol, dizin 0700, özel anahtar 0600); ilk kez elle:
+#   sudo -u karakol ssh izleme@sunucu true   # host anahtarını onaylar
+User=karakol
+Group=karakol
+StateDirectory=karakol
+StateDirectoryMode=0750
+ConfigurationDirectory=karakol
+WorkingDirectory=/var/lib/karakol
+Environment=HOME=/var/lib/karakol
+EnvironmentFile=-/etc/karakol/karakol.env
+
+Restart=always
+RestartSec=10
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# Sandbox sertleştirmesi
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
