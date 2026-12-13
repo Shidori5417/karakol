@@ -1,0 +1,9 @@
+{
+  "objectClassName": "domain",
+  "ldhName": "dusen-alan.com",
+  "status": ["redemption period", "server hold"],
+  "events": [
+    {"eventAction": "registration", "eventDate": "2015-01-01T00:00:00Z"},
+    {"eventAction": "expiration", "eventDate": "2026-11-01T00:00:00Z"}
+  ]
+}

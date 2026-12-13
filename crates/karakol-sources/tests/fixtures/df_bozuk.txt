@@ -1,0 +1,3 @@
+Dosya sistemi  Tur  Boyut
+bu satir bir df satiri degil
+baska cop satir 12 abc

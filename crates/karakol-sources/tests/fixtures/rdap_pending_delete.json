@@ -1,0 +1,6 @@
+{
+  "objectClassName": "domain",
+  "ldhName": "dusen-alan.com",
+  "status": ["pending delete"],
+  "events": [{"eventAction": "expiration", "eventDate": "2026-09-01T00:00:00Z"}]
+}
