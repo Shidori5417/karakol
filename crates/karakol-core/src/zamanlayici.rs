@@ -1,0 +1,879 @@
+//! Kaynak başına zamanlama, jitter, hata sayacı, üstel backoff ve durum değişimi motoru.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration as StdDuration, Instant};
+
+use anyhow::{Result, anyhow};
+use chrono::{DateTime, TimeDelta, Utc};
+use tokio::sync::{Semaphore, watch};
+use tokio::task::{Id, JoinSet};
+use tokio::time::{MissedTickBehavior, interval, timeout};
+use tracing::{debug, info, warn};
+
+use crate::dagitici::Dagitici;
+use crate::cekirdek::{Durum, DurumSinifi, Kaynak, Olay};
+use crate::depo::{Depo, KontrolKaydi, SaklamaPolitikasi};
+use crate::yapilandirma::Yapilandirma;
+
+const KAPANIS_BEKLEME: StdDuration = StdDuration::from_secs(20);
+const EN_AZ_ARALIK_SN: i64 = 1;
+const AZAMI_SURE_TAVANI: TimeDelta = TimeDelta::days(365);
+
+/// Çalışma zamanında izlenen bir kaynağın yapılandırılmış meta verisi.
+pub struct KayitliKaynak {
+    pub kaynak: Arc<dyn Kaynak>,
+    pub aralik: StdDuration,
+    pub onay_sayisi: u32,
+}
+
+#[derive(Debug, Default)]
+struct BekleyenOnay {
+    durum: Option<Durum>,
+    sayac: u32,
+}
+
+/// Jitter uygulanmış sonraki kontrol süresini hesaplar (`r` değeri `[-1.0, 1.0]` aralığındadır).
+pub fn jitterli_sure(taban: StdDuration, jitter_yuzde: u32, r: f64) -> TimeDelta {
+    let en_az = TimeDelta::seconds(EN_AZ_ARALIK_SN);
+    let gecerli_r = if r.is_finite() {
+        r.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    let oran = 1.0 + gecerli_r * f64::from(jitter_yuzde) / 100.0;
+    let ms_f64 = taban.as_millis() as f64 * oran;
+    if !ms_f64.is_finite() {
+        return AZAMI_SURE_TAVANI;
+    }
+    if ms_f64 <= 0.0 {
+        return en_az;
+    }
+    let yuvarlanmis = ms_f64.round();
+    if yuvarlanmis >= i64::MAX as f64 {
+        return AZAMI_SURE_TAVANI;
+    }
+    TimeDelta::try_milliseconds(yuvarlanmis as i64)
+        .unwrap_or(AZAMI_SURE_TAVANI)
+        .clamp(en_az, AZAMI_SURE_TAVANI)
+}
+
+fn zaman_ekle(simdi: DateTime<Utc>, sure: TimeDelta) -> DateTime<Utc> {
+    let sinirli = sure.clamp(TimeDelta::seconds(EN_AZ_ARALIK_SN), AZAMI_SURE_TAVANI);
+    simdi
+        .checked_add_signed(sinirli)
+        .unwrap_or(DateTime::<Utc>::MAX_UTC)
+}
+
+/// Ardışık hata sayısına göre üstel backoff süresi hesaplar.
+pub fn backoff_suresi(
+    taban_sn: u64,
+    azami_sn: u64,
+    hata_sayaci: u32,
+    retry_after: Option<StdDuration>,
+) -> StdDuration {
+    let tavan_sn = azami_sn.max(1);
+    let us = hata_sayaci.saturating_sub(1).min(16);
+    let carpim = 1u64.checked_shl(us).unwrap_or(u64::MAX);
+    let hesaplanan = taban_sn.saturating_mul(carpim).min(tavan_sn).max(1);
+    let temel = StdDuration::from_secs(hesaplanan);
+    let tavan = StdDuration::from_secs(tavan_sn);
+    match retry_after {
+        Some(ra) if ra > temel => ra.min(tavan),
+        _ => temel,
+    }
+}
+
+/// Daemon ve TUI tarafından paylaşılan kontrol & durum geçiş motoru.
+pub struct Motor {
+    pub yapilandirma: Arc<Yapilandirma>,
+    pub kaynaklar: HashMap<String, KayitliKaynak>,
+    pub depo: Mutex<Depo>,
+    pub dagitici: Arc<dyn Dagitici>,
+    bekleyenler: Mutex<HashMap<String, BekleyenOnay>>,
+    izinler: Semaphore,
+}
+
+impl Motor {
+    pub fn yeni(
+        yapilandirma: Arc<Yapilandirma>,
+        kaynaklar: Vec<KayitliKaynak>,
+        depo: Depo,
+        dagitici: Arc<dyn Dagitici>,
+    ) -> Self {
+        let es_zamanlilik = yapilandirma.genel.es_zamanlilik.max(1);
+        let harita = kaynaklar
+            .into_iter()
+            .map(|k| (k.kaynak.ad().to_owned(), k))
+            .collect();
+        Self {
+            yapilandirma,
+            kaynaklar: harita,
+            depo: Mutex::new(depo),
+            dagitici,
+            bekleyenler: Mutex::new(HashMap::new()),
+            izinler: Semaphore::new(es_zamanlilik),
+        }
+    }
+
+    /// Tek bir kaynağı şimdi kontrol eder, durumu SQLite'a yazar ve değişim varsa bildirim yollar.
+    pub async fn tek_kontrol(&self, ad: &str, simdi: DateTime<Utc>) -> Result<Option<Olay>> {
+        let kayit = self
+            .kaynaklar
+            .get(ad)
+            .ok_or_else(|| anyhow!("kaynak bulunamadı: {ad}"))?;
+
+        let baslangic = Instant::now();
+        let sonuc = kayit.kaynak.kontrol().await;
+        let gecikme_ms = u32::try_from(baslangic.elapsed().as_millis()).unwrap_or(u32::MAX);
+        let sonuc = match sonuc {
+            Ok(yeni_durum) => {
+                self.kontrol_yaz(
+                    ad,
+                    KontrolKaydi {
+                        zaman: simdi,
+                        sinif: yeni_durum.sinif,
+                        kod: yeni_durum.kod.clone(),
+                        gecikme_ms: Some(gecikme_ms),
+                        hata: None,
+                    },
+                );
+                self.basari_isle(kayit, yeni_durum, simdi)
+            }
+            Err(hata) => {
+                self.kontrol_yaz(
+                    ad,
+                    KontrolKaydi {
+                        zaman: simdi,
+                        sinif: DurumSinifi::Bilinmiyor,
+                        kod: "kontrol_hatasi".to_owned(),
+                        gecikme_ms: None,
+                        hata: Some(hata.to_string()),
+                    },
+                );
+                self.hata_isle(kayit, &hata.to_string(), hata.retry_after(), simdi)
+                    .await?;
+                Ok(None)
+            }
+        }?;
+        for kanal in self.dagitici.etkin_kanallar() {
+            // Bound work per check so a recovering channel cannot starve polling.
+            for _ in 0..16 {
+                let satir = self
+                    .depo
+                    .lock()
+                    .map_err(|_| anyhow!("veritabanı kilidi bozuldu"))?
+                    .siradaki_bildirim(ad, kanal)?;
+                let Some((id, olay)) = satir else { break };
+                if let Err(err) = self.dagitici.kanala_gonder(kanal, &olay).await {
+                    warn!(kanal, hata = %err, "bildirim sonraki kontrole ertelendi");
+                    break;
+                }
+                self.depo
+                    .lock()
+                    .map_err(|_| anyhow!("veritabanı kilidi bozuldu"))?
+                    .bildirimi_tamamla(id)?;
+            }
+        }
+        Ok(sonuc)
+    }
+
+    /// Kontrol sonucunu uptime geçmişine yazar; depo hatası kontrolü düşürmez, loglanır.
+    fn kontrol_yaz(&self, ad: &str, kayit: KontrolKaydi) {
+        let sonuc = self
+            .depo
+            .lock()
+            .map_err(|_| anyhow!("veritabanı kilidi bozuldu"))
+            .and_then(|depo| depo.kontrol_kaydet(ad, &kayit));
+        if let Err(e) = sonuc {
+            warn!(kaynak = ad, hata = %e, "kontrol kaydı yazılamadı");
+        }
+    }
+
+    fn basari_isle(
+        &self,
+        kayit: &KayitliKaynak,
+        yeni_durum: Durum,
+        simdi: DateTime<Utc>,
+    ) -> Result<Option<Olay>> {
+        let ad = kayit.kaynak.ad();
+        let tur = kayit.kaynak.tur();
+
+        let onceki = {
+            let depo = self
+                .depo
+                .lock()
+                .map_err(|_| anyhow!("veritabanı kilidi bozuldu"))?;
+            depo.durum_getir(ad)?
+        };
+
+        let r = rand::random_range(-1.0..=1.0);
+        let sonraki_sure =
+            jitterli_sure(kayit.aralik, self.yapilandirma.zamanlayici.jitter_yuzde, r);
+        let sonraki_kontrol = zaman_ekle(simdi, sonraki_sure);
+
+        let eski_durum = onceki.as_ref().map(|k| k.durum.clone());
+        let degisti_mi = match &eski_durum {
+            Some(eski) => *eski != yeni_durum,
+            None => true,
+        };
+
+        if !degisti_mi {
+            // Aynı durum sürerken bekleyen farklı onay sayacını sıfırla ve zamanı güncelle.
+            if let Ok(mut b) = self.bekleyenler.lock() {
+                b.remove(ad);
+            }
+            let depo = self
+                .depo
+                .lock()
+                .map_err(|_| anyhow!("veritabanı kilidi bozuldu"))?;
+            depo.durum_kaydet(ad, tur, &yeni_durum, simdi, sonraki_kontrol, None)?;
+            debug!(kaynak = ad, kod = %yeni_durum.kod, "durum değişmedi");
+            return Ok(None);
+        }
+
+        // Çift doğrulama (onay_sayisi > 1) istenmişse ardışık aynı yeni durumu say.
+        if eski_durum.is_some() && kayit.onay_sayisi > 1 {
+            let onay_tamam = {
+                let mut bekleyenler = self
+                    .bekleyenler
+                    .lock()
+                    .map_err(|_| anyhow!("bekleyen onay kilidi bozuldu"))?;
+                let giris = bekleyenler.entry(ad.to_owned()).or_default();
+                if giris.durum.as_ref() == Some(&yeni_durum) {
+                    giris.sayac += 1;
+                } else {
+                    giris.durum = Some(yeni_durum.clone());
+                    giris.sayac = 1;
+                }
+                if giris.sayac >= kayit.onay_sayisi {
+                    bekleyenler.remove(ad);
+                    true
+                } else {
+                    false
+                }
+            };
+
+            if !onay_tamam {
+                // Henüz kesinleşmedi: önceki durumu koruyarak sonraki kontrolü erkene çek.
+                if let Some(eski) = eski_durum {
+                    let kisa_sure = TimeDelta::try_seconds(
+                        (kayit.aralik.as_secs().min(30)).max(EN_AZ_ARALIK_SN as u64) as i64,
+                    )
+                    .unwrap_or(TimeDelta::seconds(30));
+                    let depo = self
+                        .depo
+                        .lock()
+                        .map_err(|_| anyhow!("veritabanı kilidi bozuldu"))?;
+                    depo.durum_kaydet(ad, tur, &eski, simdi, zaman_ekle(simdi, kisa_sure), None)?;
+                }
+                debug!(kaynak = ad, "durum değişimi onay bekliyor");
+                return Ok(None);
+            }
+        }
+
+        let olay = Olay::durum_degisti(ad, tur, eski_durum.clone(), yeni_durum.clone(), simdi);
+        let bildir_mi = eski_durum.is_some() || self.yapilandirma.bildirim.ilk_tespitte_bildir;
+        let kanallar = if bildir_mi {
+            self.dagitici.etkin_kanallar()
+        } else {
+            Vec::new()
+        };
+        self.depo
+            .lock()
+            .map_err(|_| anyhow!("veritabanı kilidi bozuldu"))?
+            .durum_ve_bildirim_kaydet(
+                ad,
+                tur,
+                &yeni_durum,
+                simdi,
+                sonraki_kontrol,
+                Some((&olay, &kanallar)),
+            )?;
+        info!(kaynak = ad, ozet = %olay.ozet, bildir = bildir_mi, "durum değişti");
+        Ok(Some(olay))
+    }
+
+    async fn hata_isle(
+        &self,
+        kayit: &KayitliKaynak,
+        hata_mesaji: &str,
+        retry_after: Option<StdDuration>,
+        simdi: DateTime<Utc>,
+    ) -> Result<()> {
+        let ad = kayit.kaynak.ad();
+        let tur = kayit.kaynak.tur();
+
+        let onceki = {
+            let depo = self
+                .depo
+                .lock()
+                .map_err(|_| anyhow!("veritabanı kilidi bozuldu"))?;
+            depo.durum_getir(ad)?
+        };
+        let yeni_sayac = onceki.as_ref().map_or(1, |k| k.hata_sayaci + 1);
+        let onceki_uyari = onceki.as_ref().is_some_and(|k| k.uyari_gonderildi);
+
+        let bekleme = backoff_suresi(
+            self.yapilandirma.zamanlayici.backoff_taban_sn,
+            self.yapilandirma.zamanlayici.backoff_azami_sn,
+            yeni_sayac,
+            retry_after,
+        );
+        let r = rand::random_range(-1.0..=1.0);
+        let sonraki_kontrol = zaman_ekle(
+            simdi,
+            jitterli_sure(bekleme, self.yapilandirma.zamanlayici.jitter_yuzde, r),
+        );
+
+        let esik = self.yapilandirma.zamanlayici.ardisik_hata_uyarisi;
+        let uyari_tetikle = esik > 0 && yeni_sayac >= esik && !onceki_uyari;
+
+        {
+            let depo = self
+                .depo
+                .lock()
+                .map_err(|_| anyhow!("veritabanı kilidi bozuldu"))?;
+            depo.hata_kaydet(ad, tur, hata_mesaji, simdi, sonraki_kontrol, uyari_tetikle)?;
+        }
+
+        warn!(
+            kaynak = ad,
+            hata_sayaci = yeni_sayac,
+            sonraki_sn = bekleme.as_secs(),
+            hata = hata_mesaji,
+            "kontrol başarısız, backoff uygulandı"
+        );
+
+        if uyari_tetikle {
+            let hata_durum = Durum::yeni(
+                "kontrol_hatasi",
+                format!("Ardışık {yeni_sayac} kontrol hatası"),
+                DurumSinifi::Uyari,
+            )
+            .detay_ekle("hata", hata_mesaji.to_owned())
+            .detay_ekle("hata_sayaci", yeni_sayac.to_string());
+            let olay = Olay {
+                kaynak_adi: ad.to_owned(),
+                kaynak_turu: tur.to_owned(),
+                onceki_durum: onceki.map(|k| k.durum),
+                yeni_durum: hata_durum,
+                ozet: format!("Ardışık {yeni_sayac} hata: {hata_mesaji}"),
+                zaman: simdi,
+            };
+            self.dagitici.olay_gonder(&olay).await;
+        }
+
+        Ok(())
+    }
+
+    /// Vakti gelen kaynakları döndürür (henüz hiç kontrol edilmeyenler dahil).
+    pub fn vakti_gelenler(&self, simdi: DateTime<Utc>) -> Result<Vec<String>> {
+        let depo = self
+            .depo
+            .lock()
+            .map_err(|_| anyhow!("veritabanı kilidi bozuldu"))?;
+        let kayitlilar = depo.tum_durumlar()?;
+        let mut harita: HashMap<String, DateTime<Utc>> = kayitlilar
+            .into_iter()
+            .map(|k| (k.kaynak_adi, k.sonraki_kontrol_at))
+            .collect();
+
+        let mut sonuc = Vec::new();
+        for ad in self.kaynaklar.keys() {
+            match harita.remove(ad) {
+                Some(sonraki) if sonraki > simdi => {}
+                _ => sonuc.push(ad.clone()),
+            }
+        }
+        sonuc.sort();
+        Ok(sonuc)
+    }
+
+    /// Saklama politikasına göre eski geçmiş kayıtlarını temizler.
+    pub fn saklama_temizle(&self, simdi: DateTime<Utc>) -> Result<usize> {
+        let depo = self
+            .depo
+            .lock()
+            .map_err(|_| anyhow!("veritabanı kilidi bozuldu"))?;
+        let politika = SaklamaPolitikasi {
+            gun: self.yapilandirma.veritabani.saklama_gun,
+            azami_kayit: self.yapilandirma.veritabani.azami_kayit,
+            azami_kontrol: self.yapilandirma.veritabani.azami_kontrol,
+        };
+        depo.saklama_temizle(politika, simdi)
+    }
+}
+
+/// `SIGINT` (Ctrl+C) ve unix'te `SIGTERM` gelene kadar bekler; hangisinin geldiğini döner.
+async fn durdurma_sinyali_bekle() -> &'static str {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => tokio::select! {
+                _ = term.recv() => "SIGTERM",
+                _ = tokio::signal::ctrl_c() => "SIGINT",
+            },
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+                "SIGINT"
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+        "Ctrl+C"
+    }
+}
+
+/// Daemon zamanlayıcı döngüsünü durdurma sinyaline kadar çalıştırır.
+pub async fn calistir(motor: Arc<Motor>) -> Result<()> {
+    let (dur_tx, mut dur_rx) = watch::channel(false);
+    let sinyal_gorevi = {
+        let dur_tx = dur_tx.clone();
+        tokio::spawn(async move {
+            let ad = durdurma_sinyali_bekle().await;
+            info!(sinyal = ad, "durdurma sinyali alındı, kapatılıyor");
+            let _ = dur_tx.send(true);
+        })
+    };
+
+    let kanallar = motor.dagitici.etkin_kanallar();
+    info!(
+        kaynak_sayisi = motor.kaynaklar.len(),
+        kanallar = if kanallar.is_empty() {
+            "yok".to_owned()
+        } else {
+            kanallar.join(", ")
+        },
+        es_zamanlilik = motor.yapilandirma.genel.es_zamanlilik,
+        "karakol daemon başlatıldı"
+    );
+
+    if let Ok(silinen) = motor.saklama_temizle(Utc::now())
+        && silinen > 0
+    {
+        info!(silinen, "eski durum geçmişi kayıtları temizlendi");
+    }
+
+    let tarama_adimi =
+        StdDuration::from_secs(motor.yapilandirma.zamanlayici.tarama_adimi_sn.max(1));
+    let mut ticker = interval(tarama_adimi);
+    ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
+    let mut temizlik_ticker = interval(StdDuration::from_secs(3600));
+    temizlik_ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
+    let mut gorevler: JoinSet<Result<()>> = JoinSet::new();
+    let mut calisanlar: HashMap<Id, String> = HashMap::new();
+
+    loop {
+        tokio::select! {
+            _ = ticker.tick() => {
+                if *dur_rx.borrow() {
+                    break;
+                }
+                vakti_gelenleri_dagit(&motor, &mut gorevler, &mut calisanlar);
+            }
+            _ = temizlik_ticker.tick() => {
+                let _ = motor.saklama_temizle(Utc::now());
+            }
+            Some(tamam) = gorevler.join_next_with_id(), if !gorevler.is_empty() => {
+                gorev_topla(tamam, &mut calisanlar);
+            }
+            _ = dur_rx.changed() => {
+                if *dur_rx.borrow() {
+                    break;
+                }
+            }
+        }
+    }
+
+    sinyal_gorevi.abort();
+    motor.izinler.close();
+    let _ = timeout(KAPANIS_BEKLEME, async {
+        while let Some(tamam) = gorevler.join_next_with_id().await {
+            gorev_topla(tamam, &mut calisanlar);
+        }
+    })
+    .await;
+    if !gorevler.is_empty() {
+        warn!(
+            kalan = gorevler.len(),
+            "zamanında bitmeyen kontroller iptal edildi"
+        );
+        gorevler.abort_all();
+    }
+    info!("karakol daemon durdu");
+    Ok(())
+}
+
+fn vakti_gelenleri_dagit(
+    motor: &Arc<Motor>,
+    gorevler: &mut JoinSet<Result<()>>,
+    calisanlar: &mut HashMap<Id, String>,
+) {
+    let adaylar = match motor.vakti_gelenler(Utc::now()) {
+        Ok(list) => list,
+        Err(e) => {
+            warn!(hata = %e, "vakti gelen kaynaklar okunamadı");
+            return;
+        }
+    };
+    let mesguller: HashSet<String> = calisanlar.values().cloned().collect();
+    for ad in adaylar {
+        if mesguller.contains(&ad) {
+            continue;
+        }
+        let motor_klon = Arc::clone(motor);
+        let ad_klon = ad.clone();
+        let handle = gorevler.spawn(async move {
+            let Ok(_izin) = motor_klon.izinler.acquire().await else {
+                return Ok(());
+            };
+            motor_klon
+                .tek_kontrol(&ad_klon, Utc::now())
+                .await
+                .map(|_| ())
+        });
+        calisanlar.insert(handle.id(), ad);
+    }
+}
+
+fn gorev_topla(
+    tamam: Result<(Id, Result<()>), tokio::task::JoinError>,
+    calisanlar: &mut HashMap<Id, String>,
+) {
+    let (id, sonuc) = match tamam {
+        Ok((id, sonuc)) => (id, sonuc),
+        Err(e) => (e.id(), Err(anyhow!("görev çöktü: {e}"))),
+    };
+    let ad = calisanlar.remove(&id).unwrap_or_default();
+    if let Err(err) = sonuc {
+        warn!(kaynak = %ad, hata = %err, "zamanlayıcı görevi başarısız");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use async_trait::async_trait;
+    use tempfile::tempdir;
+
+    use super::*;
+    use crate::cekirdek::KaynakHatasi;
+    use crate::dagitici::DagiticiHatasi;
+
+    struct SahteKaynak {
+        ad: String,
+        sonuclar: Mutex<Vec<Result<Durum, KaynakHatasi>>>,
+    }
+
+    #[async_trait]
+    impl Kaynak for SahteKaynak {
+        fn ad(&self) -> &str {
+            &self.ad
+        }
+        fn tur(&self) -> &str {
+            "test"
+        }
+        async fn kontrol(&self) -> Result<Durum, KaynakHatasi> {
+            self.sonuclar.lock().unwrap().remove(0)
+        }
+    }
+
+    /// İlk "BOŞTA" gönderimini bilerek düşüren, gönderilen olay özetlerini biriktiren dağıtıcı.
+    struct SahteDagitici {
+        gonderilenler: Mutex<Vec<String>>,
+        ilk_gecis_basarisiz: AtomicBool,
+    }
+
+    #[async_trait]
+    impl Dagitici for SahteDagitici {
+        fn etkin_kanallar(&self) -> Vec<&'static str> {
+            vec!["sahte"]
+        }
+        async fn kanala_gonder(&self, _kanal: &str, olay: &Olay) -> Result<(), DagiticiHatasi> {
+            if olay.yeni_durum.etiket == "BOŞTA"
+                && self.ilk_gecis_basarisiz.swap(false, Ordering::Relaxed)
+            {
+                return Err(DagiticiHatasi("geçici test hatası".into()));
+            }
+            self.gonderilenler.lock().unwrap().push(olay.ozet.clone());
+            Ok(())
+        }
+        async fn olay_gonder(&self, olay: &Olay) {
+            self.gonderilenler.lock().unwrap().push(olay.ozet.clone());
+        }
+    }
+
+    fn sahte_dagitici() -> Arc<SahteDagitici> {
+        Arc::new(SahteDagitici {
+            gonderilenler: Mutex::new(Vec::new()),
+            ilk_gecis_basarisiz: AtomicBool::new(true),
+        })
+    }
+
+    #[test]
+    fn jitter_ve_backoff_sinirlara_uyar() {
+        let j_alt = jitterli_sure(StdDuration::from_secs(100), 10, -1.0);
+        let j_ust = jitterli_sure(StdDuration::from_secs(100), 10, 1.0);
+        assert_eq!(j_alt.num_seconds(), 90);
+        assert_eq!(j_ust.num_seconds(), 110);
+
+        assert_eq!(backoff_suresi(10, 60, 1, None), StdDuration::from_secs(10));
+        assert_eq!(backoff_suresi(10, 60, 2, None), StdDuration::from_secs(20));
+        assert_eq!(backoff_suresi(10, 60, 3, None), StdDuration::from_secs(40));
+        assert_eq!(backoff_suresi(10, 60, 4, None), StdDuration::from_secs(60));
+        // çok yüksek hata sayısında taşma olmaz, tavanda kalır
+        assert_eq!(
+            backoff_suresi(10, 60, u32::MAX, None),
+            StdDuration::from_secs(60)
+        );
+    }
+
+    #[test]
+    fn jitter_siniri_ve_gecersiz_deger() {
+        let taban = StdDuration::from_secs(60);
+        assert_eq!(jitterli_sure(taban, 0, 1.0).num_seconds(), 60);
+        // r aralık dışı veya NaN ise sınırlanır / yok sayılır
+        assert_eq!(jitterli_sure(taban, 50, 9.0).num_seconds(), 90);
+        assert_eq!(jitterli_sure(taban, 50, f64::NAN).num_seconds(), 60);
+        // sıfır süre en az 1 saniyeye yükseltilir
+        assert_eq!(jitterli_sure(StdDuration::ZERO, 10, 0.0).num_seconds(), 1);
+    }
+
+    #[test]
+    fn cok_buyuk_retry_after_tavanda_kalir_ve_panik_yapmaz() {
+        assert_eq!(
+            backoff_suresi(10, 600, 1, Some(StdDuration::from_secs(30))),
+            StdDuration::from_secs(30)
+        );
+        assert_eq!(
+            backoff_suresi(10, 600, 1, Some(StdDuration::from_secs(999_999_999_999))),
+            StdDuration::from_secs(600)
+        );
+        assert_eq!(
+            backoff_suresi(10, 600, 1, Some(StdDuration::MAX)),
+            StdDuration::from_secs(600)
+        );
+
+        let dev_sure = jitterli_sure(StdDuration::MAX, 90, 1.0);
+        assert_eq!(dev_sure, AZAMI_SURE_TAVANI);
+
+        let t0 = Utc::now();
+        assert_eq!(zaman_ekle(t0, TimeDelta::MAX), t0 + AZAMI_SURE_TAVANI);
+        assert_eq!(
+            zaman_ekle(DateTime::<Utc>::MAX_UTC, TimeDelta::seconds(60)),
+            DateTime::<Utc>::MAX_UTC
+        );
+    }
+
+    #[tokio::test]
+    async fn motor_dev_retry_after_hatasinda_tavanda_kalir() {
+        let dir = tempdir().unwrap();
+        let depo = Depo::ac(&dir.path().join("karakol.db")).unwrap();
+        let mut cfg = Yapilandirma::default();
+        cfg.zamanlayici.backoff_taban_sn = 15;
+        cfg.zamanlayici.backoff_azami_sn = 120;
+        cfg.zamanlayici.jitter_yuzde = 10;
+
+        let kaynak = Arc::new(SahteKaynak {
+            ad: "api".to_owned(),
+            sonuclar: Mutex::new(vec![Err(KaynakHatasi::hiz_siniri(
+                "429",
+                Some(StdDuration::from_secs(u64::MAX)),
+            ))]),
+        });
+        let motor = Motor::yeni(
+            Arc::new(cfg),
+            vec![KayitliKaynak {
+                kaynak,
+                aralik: StdDuration::from_secs(30),
+                onay_sayisi: 1,
+            }],
+            depo,
+            Arc::new(crate::dagitici::BosDagitici),
+        );
+
+        let t0 = Utc::now();
+        motor.tek_kontrol("api", t0).await.unwrap();
+        let kayit = motor
+            .depo
+            .lock()
+            .unwrap()
+            .durum_getir("api")
+            .unwrap()
+            .unwrap();
+        let fark = kayit.sonraki_kontrol_at - t0;
+        assert!(fark >= TimeDelta::seconds(108));
+        assert!(fark <= TimeDelta::seconds(132));
+    }
+
+    #[tokio::test]
+    async fn durum_degisimi_onay_ve_hata_sayaci_calisir() {
+        let dir = tempdir().unwrap();
+        let depo = Depo::ac(&dir.path().join("karakol.db")).unwrap();
+        let dagitici = sahte_dagitici();
+        let mut cfg = Yapilandirma::default();
+        cfg.zamanlayici.ardisik_hata_uyarisi = 2;
+
+        let d_ok = Durum::yeni("ok", "Çalışıyor", DurumSinifi::Saglikli);
+        let d_fail = Durum::yeni("bosta", "BOŞTA", DurumSinifi::Kritik);
+
+        let kaynak = Arc::new(SahteKaynak {
+            ad: "hedef".to_owned(),
+            sonuclar: Mutex::new(vec![
+                Ok(d_ok.clone()),
+                Err(KaynakHatasi::gecici("timeout 1")),
+                Err(KaynakHatasi::gecici("timeout 2")),
+                Ok(d_fail.clone()),
+                Ok(d_fail.clone()),
+                Ok(d_fail.clone()),
+                Ok(d_fail),
+            ]),
+        });
+
+        let motor = Motor::yeni(
+            Arc::new(cfg),
+            vec![KayitliKaynak {
+                kaynak,
+                aralik: StdDuration::from_secs(30),
+                onay_sayisi: 2,
+            }],
+            depo,
+            dagitici.clone(),
+        );
+        let gonderilen = || dagitici.gonderilenler.lock().unwrap().len();
+
+        let t0 = Utc::now();
+        // 1. İlk tespit (ilk_tespitte_bildir = false -> bildirim yok, kayıt var)
+        assert!(motor.tek_kontrol("hedef", t0).await.unwrap().is_some());
+        assert_eq!(gonderilen(), 0);
+
+        // 2. Birinci hata -> hata_sayaci = 1, uyarı yok
+        assert!(motor.tek_kontrol("hedef", t0).await.unwrap().is_none());
+        assert_eq!(gonderilen(), 0);
+
+        // 3. İkinci ardışık hata -> eşik = 2 -> uyarı bildirimi gider, durum hâlâ "ok"
+        assert!(motor.tek_kontrol("hedef", t0).await.unwrap().is_none());
+        assert_eq!(gonderilen(), 1);
+        {
+            let d = motor
+                .depo
+                .lock()
+                .unwrap()
+                .durum_getir("hedef")
+                .unwrap()
+                .unwrap();
+            assert_eq!(d.durum.kod, "ok");
+            assert_eq!(d.hata_sayaci, 2);
+        }
+
+        // 4. İlk "BOŞTA" gözlemi -> onay_sayisi=2 olduğu için henüz geçiş yok
+        assert!(motor.tek_kontrol("hedef", t0).await.unwrap().is_none());
+        assert_eq!(gonderilen(), 1);
+
+        // 5. Geçiş kesinleşir, kanalın ilk gönderimi başarısız olur.
+        assert!(motor.tek_kontrol("hedef", t0).await.unwrap().is_some());
+        assert_eq!(gonderilen(), 1);
+
+        // 6. Durum değişmese de kuyruktaki bildirim yeniden gider.
+        assert!(motor.tek_kontrol("hedef", t0).await.unwrap().is_none());
+        assert_eq!(gonderilen(), 2);
+
+        // 7. Başarılı gönderimden sonra aynı bildirim tekrarlanmaz.
+        assert!(motor.tek_kontrol("hedef", t0).await.unwrap().is_none());
+        let mesajlar = dagitici.gonderilenler.lock().unwrap().clone();
+        assert_eq!(mesajlar.len(), 2);
+        assert_eq!(mesajlar[1], "Çalışıyor -> BOŞTA");
+    }
+
+    #[tokio::test]
+    async fn her_kontrol_uptime_gecmisine_yazilir() {
+        let dir = tempdir().unwrap();
+        let depo = Depo::ac(&dir.path().join("karakol.db")).unwrap();
+        let kaynak = Arc::new(SahteKaynak {
+            ad: "site".to_owned(),
+            sonuclar: Mutex::new(vec![
+                Ok(Durum::yeni("ok", "Çalışıyor", DurumSinifi::Saglikli)),
+                Ok(Durum::yeni("ok", "Çalışıyor", DurumSinifi::Saglikli)),
+                Err(KaynakHatasi::gecici("RDAP 503")),
+                Ok(Durum::yeni("yok", "Kapalı", DurumSinifi::Kritik)),
+            ]),
+        });
+        let motor = Motor::yeni(
+            Arc::new(Yapilandirma::default()),
+            vec![KayitliKaynak {
+                kaynak,
+                aralik: StdDuration::from_secs(30),
+                onay_sayisi: 1,
+            }],
+            depo,
+            Arc::new(crate::dagitici::BosDagitici),
+        );
+        let t0 = Utc::now();
+        for _ in 0..4 {
+            motor.tek_kontrol("site", t0).await.unwrap();
+        }
+        let kayitlar = motor
+            .depo
+            .lock()
+            .unwrap()
+            .son_kontroller("site", 10)
+            .unwrap();
+        // durum değişmese bile 4 kontrolün hepsi kayıtlı
+        assert_eq!(kayitlar.len(), 4);
+        let siniflar: Vec<_> = kayitlar.iter().map(|k| k.sinif).collect();
+        assert_eq!(
+            siniflar,
+            [
+                DurumSinifi::Saglikli,
+                DurumSinifi::Saglikli,
+                DurumSinifi::Bilinmiyor,
+                DurumSinifi::Kritik
+            ]
+        );
+        assert_eq!(kayitlar[2].hata.as_deref(), Some("geçici hata: RDAP 503"));
+        assert!(kayitlar[0].gecikme_ms.is_some());
+        assert!(kayitlar[2].gecikme_ms.is_none());
+    }
+
+    #[tokio::test]
+    async fn vakti_gelenler_kontrol_edilmemis_ve_vadesi_dolanlari_listeler() {
+        let dir = tempdir().unwrap();
+        let depo = Depo::ac(&dir.path().join("karakol.db")).unwrap();
+        let mk = |ad: &str| {
+            Arc::new(SahteKaynak {
+                ad: ad.to_owned(),
+                sonuclar: Mutex::new(vec![Ok(Durum::yeni("ok", "ok", DurumSinifi::Saglikli))]),
+            })
+        };
+        let kayitli = |k: Arc<SahteKaynak>| KayitliKaynak {
+            kaynak: k,
+            aralik: StdDuration::from_secs(3600),
+            onay_sayisi: 1,
+        };
+        let motor = Motor::yeni(
+            Arc::new(Yapilandirma::default()),
+            vec![kayitli(mk("a")), kayitli(mk("b"))],
+            depo,
+            Arc::new(crate::dagitici::BosDagitici),
+        );
+        let t0 = Utc::now();
+        assert_eq!(motor.vakti_gelenler(t0).unwrap(), ["a", "b"]);
+        motor.tek_kontrol("a", t0).await.unwrap();
+        // "a" yaklaşık 1 saat sonrasına planlandı, "b" hâlâ bekliyor
+        assert_eq!(motor.vakti_gelenler(t0).unwrap(), ["b"]);
+        assert_eq!(
+            motor
+                .vakti_gelenler(t0 + TimeDelta::hours(2))
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+}

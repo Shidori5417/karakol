@@ -1,0 +1,23 @@
+[package]
+name = "karakol-notify"
+description = "Karakol bildirim kanalları: Discord, Telegram, ntfy ve şablon motoru"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+karakol-core.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+wiremock.workspace = true

@@ -1,0 +1,28 @@
+[package]
+name = "karakol-sources"
+description = "Karakol kaynakları: http, domain (RDAP), minecraft (SLP+SRV) ve agent'sız ssh sunucu sağlığı"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+karakol-core.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+hickory-resolver.workspace = true
+idna.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
