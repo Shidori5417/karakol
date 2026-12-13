@@ -147,8 +147,18 @@ host = "vds.ornek.net"
 kullanici = "izleme"
 esikler = ["disk_kullanim > 90"]
 "#,
-        db = dizin.path().join("karakol.db").display().to_string().replace('\\', "/"),
-        rdap = dizin.path().join("rdap.json").display().to_string().replace('\\', "/"),
+        db = dizin
+            .path()
+            .join("karakol.db")
+            .display()
+            .to_string()
+            .replace('\\', "/"),
+        rdap = dizin
+            .path()
+            .join("rdap.json")
+            .display()
+            .to_string()
+            .replace('\\', "/"),
         bildirim = bildirim.uri(),
         hedef = hedef.uri(),
     );
@@ -216,7 +226,10 @@ esikler = ["disk_kullanim > 90"]
         serde_json::from_str(&std::fs::read_to_string(&sonuc.json_yolu).unwrap()).unwrap();
     assert_eq!(json["genel"]["sinif"], "kritik");
     assert_eq!(json["kaynaklar"].as_array().unwrap().len(), 4);
-    assert_eq!(json["kaynaklar"][0]["kontroller"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        json["kaynaklar"][0]["kontroller"].as_array().unwrap().len(),
+        2
+    );
     assert_eq!(json["olaylar"].as_array().unwrap().len(), 7);
     let html = std::fs::read_to_string(&sonuc.html_yolu).unwrap();
     assert!(html.contains("Test Durum") && html.contains("Ulaşılamıyor"));
