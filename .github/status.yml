@@ -1,0 +1,10 @@
+# Read by github.com/Shidori5417 (profile README) and the portfolio site.
+# Edit when the project's state changes; no need to touch it otherwise.
+# status: active | prototype | released | maintenance | paused | archived
+status: prototype
+focus:
+  en: "Homelab command center: one daemon that watches HTTP/domain/Minecraft/SSH servers, alerts via Discord/Telegram/ntfy and exports a static status page."
+  tr: "Homelab komuta merkezi: HTTP, domain, Minecraft ve SSH sunucularını izleyen, Discord/Telegram/ntfy ile bildiren ve statik durum sayfası üreten tek daemon."
+note:
+  en: "Merges gozcu + nobetci + mcstat + DomainSniper. MVP: sources, daemon, TUI, export-status."
+  tr: "gozcu + nobetci + mcstat + DomainSniper birleşimi. MVP: kaynaklar, daemon, TUI, export-status."

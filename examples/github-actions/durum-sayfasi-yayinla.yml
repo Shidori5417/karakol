@@ -1,0 +1,38 @@
+# ÖRNEK (deploy edilmez): `durum` dalına push edilen statik sayfayı GitHub Pages'e yayınlar.
+# Bu dosyayı `.github/workflows/` altına kopyalayarak etkinleştirin. Vercel/Netlify/Cloudflare
+# Pages kullanıyorsanız bu iş akışına gerek yok: `durum` dalını doğrudan o servise bağlayın.
+#
+# Akış: homelab'daki `karakol export-status` (examples/durum-yayinla.sh) çıktıyı `durum`
+# dalına iter -> bu iş akışı sayfayı yayınlar. Veritabanı ve ssh anahtarları homelab'da kalır.
+name: Durum sayfasını yayınla
+
+on:
+  push:
+    branches: [durum]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  yayinla:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: durum
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deploy
+        uses: actions/deploy-pages@v4
