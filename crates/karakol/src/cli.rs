@@ -312,7 +312,7 @@ fn komut_durum(yol: &Path, gecmis_kaynak: Option<&str>, limit: usize, json: bool
             "{:<18} {:<10} {:<10} {:<46} {:<20} {}",
             kisalt(&s.ad, 18),
             kisalt(&s.tur, 10),
-            s.sinif,
+            s.sinif.to_string(),
             kisalt(&s.etiket, 46),
             s.son_kontrol.as_deref().unwrap_or("-"),
             s.hata_sayaci
