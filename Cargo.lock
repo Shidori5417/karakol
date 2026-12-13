@@ -1437,6 +1437,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "karakol-core",
+ "reqwest",
  "secrecy",
  "serde",
  "serde_json",
