@@ -9,9 +9,34 @@ use thiserror::Error;
 use crate::cekirdek::Olay;
 
 /// Bir kanala gönderim sırasında oluşan hata (gizli bilgi içermez).
+///
+/// `kalici` hatalar (silinmiş webhook, geçersiz token, reddedilen içerik gibi) tekrar denemekle
+/// düzelmez; bildirim kuyruğu bu satırları düşürüp sıradakine geçer. Geçici hatalarda satır
+/// kuyrukta kalır ve sonraki kontrolde yeniden denenir.
 #[derive(Debug, Error)]
-#[error("{0}")]
-pub struct DagiticiHatasi(pub String);
+#[error("{mesaj}")]
+pub struct DagiticiHatasi {
+    pub mesaj: String,
+    pub kalici: bool,
+}
+
+impl DagiticiHatasi {
+    /// Yeniden denenmesi anlamlı olan (ağ, 5xx, hız sınırı) hata.
+    pub fn gecici(mesaj: impl Into<String>) -> Self {
+        Self {
+            mesaj: mesaj.into(),
+            kalici: false,
+        }
+    }
+
+    /// Yeniden denemenin işe yaramayacağı (4xx, yapılandırma) hata.
+    pub fn kalici(mesaj: impl Into<String>) -> Self {
+        Self {
+            mesaj: mesaj.into(),
+            kalici: true,
+        }
+    }
+}
 
 /// Olayları etkin bildirim kanallarına ileten bileşen.
 #[async_trait]
@@ -37,7 +62,7 @@ impl Dagitici for BosDagitici {
     }
 
     async fn kanala_gonder(&self, kanal: &str, _olay: &Olay) -> Result<(), DagiticiHatasi> {
-        Err(DagiticiHatasi(format!("kanal yok: {kanal}")))
+        Err(DagiticiHatasi::kalici(format!("kanal yok: {kanal}")))
     }
 
     async fn olay_gonder(&self, _olay: &Olay) {}

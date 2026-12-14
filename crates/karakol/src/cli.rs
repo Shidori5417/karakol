@@ -69,6 +69,9 @@ pub enum Komut {
     /// Daemon: zamanlayıcıyı başlatır, durum değişimlerinde bildirim gönderir
     Calistir,
     /// Etkileşimli TUI: kaynak listesi, durum, son gecikmeler ve olay günlüğü
+    ///
+    /// Bu komut zamanlayıcıyı çalıştırmaz, yalnızca veritabanını okur; kontrollerin
+    /// yapılması için `calistir` ayrıca çalışıyor olmalıdır.
     Izle,
     /// SQLite geçmişinden statik `status.json` + `index.html` üretir
     #[command(name = "export-status")]
