@@ -41,6 +41,23 @@ pub enum BildirimHatasi {
     Yapilandirma { kanal: &'static str, mesaj: String },
 }
 
+impl BildirimHatasi {
+    /// Aynı isteği tekrarlamanın işe yaramayacağı hata mı?
+    ///
+    /// 4xx yanıtlar (silinmiş webhook 404, geçersiz token 401, reddedilen gövde 400 ...) ve
+    /// yapılandırma hataları kalıcıdır. İstisnalar: 408 (istek zaman aşımı) ve 429 (hız sınırı)
+    /// geçicidir; taşıma hataları ve 5xx de geçicidir.
+    pub fn kalici_mi(&self) -> bool {
+        match self {
+            Self::HttpDurum { durum, .. } => {
+                (400..500).contains(durum) && *durum != 408 && *durum != 429
+            }
+            Self::Yapilandirma { .. } => true,
+            Self::Tasima { .. } | Self::HizSiniri { .. } => false,
+        }
+    }
+}
+
 /// Kanaldan bağımsız bildirim içeriği.
 #[derive(Debug, Clone)]
 pub struct BildirimMesaji {
@@ -299,9 +316,13 @@ impl Dagitici for BildirimDagitici {
     }
 
     async fn kanala_gonder(&self, kanal: &str, olay: &Olay) -> Result<(), DagiticiHatasi> {
-        self.kanala_gonder_sablonlu(kanal, olay)
-            .await
-            .map_err(|e| DagiticiHatasi(e.to_string()))
+        self.kanala_gonder_sablonlu(kanal, olay).await.map_err(|e| {
+            if e.kalici_mi() {
+                DagiticiHatasi::kalici(e.to_string())
+            } else {
+                DagiticiHatasi::gecici(e.to_string())
+            }
+        })
     }
 
     async fn olay_gonder(&self, olay: &Olay) {
@@ -402,6 +423,35 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[test]
+    fn kalici_hata_siniflandirmasi() {
+        let http = |durum| BildirimHatasi::HttpDurum {
+            kanal: "discord",
+            durum,
+        };
+        for kalici in [400, 401, 403, 404, 410, 413] {
+            assert!(http(kalici).kalici_mi(), "{kalici} kalıcı olmalı");
+        }
+        for gecici in [408, 429, 500, 502, 503] {
+            assert!(!http(gecici).kalici_mi(), "{gecici} geçici olmalı");
+        }
+        let tasima = BildirimHatasi::Tasima {
+            kanal: "ntfy",
+            mesaj: "bağlantı reddedildi".into(),
+        };
+        assert!(!tasima.kalici_mi());
+        let hiz = BildirimHatasi::HizSiniri {
+            kanal: "telegram",
+            bekleme_sn: 5.0,
+        };
+        assert!(!hiz.kalici_mi());
+        let yapilandirma = BildirimHatasi::Yapilandirma {
+            kanal: "dagitici",
+            mesaj: "kanal bulunamadı".into(),
+        };
+        assert!(yapilandirma.kalici_mi());
     }
 
     #[tokio::test]

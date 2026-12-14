@@ -166,8 +166,20 @@ impl Motor {
                     .siradaki_bildirim(ad, kanal)?;
                 let Some((id, olay)) = satir else { break };
                 if let Err(err) = self.dagitici.kanala_gonder(kanal, &olay).await {
-                    warn!(kanal, hata = %err, "bildirim sonraki kontrole ertelendi");
-                    break;
+                    if err.kalici {
+                        // Tekrar denemek işe yaramaz (ör. silinmiş webhook, geçersiz token);
+                        // satırı bırakmak kanalın tüm sonraki bildirimlerini sonsuza dek tıkar.
+                        warn!(
+                            kaynak = ad,
+                            kanal,
+                            bildirim_id = id,
+                            hata = %err,
+                            "kalıcı bildirim hatası: bildirim düşürüldü"
+                        );
+                    } else {
+                        warn!(kanal, hata = %err, "bildirim sonraki kontrole ertelendi");
+                        break;
+                    }
                 }
                 self.depo
                     .lock()
@@ -558,7 +570,7 @@ fn gorev_topla(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use async_trait::async_trait;
     use tempfile::tempdir;
@@ -600,7 +612,7 @@ mod tests {
             if olay.yeni_durum.etiket == "BOŞTA"
                 && self.ilk_gecis_basarisiz.swap(false, Ordering::Relaxed)
             {
-                return Err(DagiticiHatasi("geçici test hatası".into()));
+                return Err(DagiticiHatasi::gecici("geçici test hatası"));
             }
             self.gonderilenler.lock().unwrap().push(olay.ozet.clone());
             Ok(())
@@ -790,6 +802,128 @@ mod tests {
         let mesajlar = dagitici.gonderilenler.lock().unwrap().clone();
         assert_eq!(mesajlar.len(), 2);
         assert_eq!(mesajlar[1], "Çalışıyor -> BOŞTA");
+    }
+
+    /// Belirli bir etiketli olayda sürekli hata veren (kalıcı ya da geçici), diğerlerini kaydeden dağıtıcı.
+    struct HataliDagitici {
+        bozuk_etiket: &'static str,
+        kalici: bool,
+        denemeler: AtomicUsize,
+        gonderilenler: Mutex<Vec<String>>,
+    }
+
+    impl HataliDagitici {
+        fn yeni(bozuk_etiket: &'static str, kalici: bool) -> Arc<Self> {
+            Arc::new(Self {
+                bozuk_etiket,
+                kalici,
+                denemeler: AtomicUsize::new(0),
+                gonderilenler: Mutex::new(Vec::new()),
+            })
+        }
+    }
+
+    #[async_trait]
+    impl Dagitici for HataliDagitici {
+        fn etkin_kanallar(&self) -> Vec<&'static str> {
+            vec!["sahte"]
+        }
+        async fn kanala_gonder(&self, _kanal: &str, olay: &Olay) -> Result<(), DagiticiHatasi> {
+            if olay.yeni_durum.etiket == self.bozuk_etiket {
+                self.denemeler.fetch_add(1, Ordering::Relaxed);
+                return Err(if self.kalici {
+                    DagiticiHatasi::kalici("HTTP 404 (webhook silinmiş)")
+                } else {
+                    DagiticiHatasi::gecici("HTTP 503")
+                });
+            }
+            self.gonderilenler.lock().unwrap().push(olay.ozet.clone());
+            Ok(())
+        }
+        async fn olay_gonder(&self, _olay: &Olay) {}
+    }
+
+    fn hata_motoru(dagitici: Arc<HataliDagitici>, dir: &std::path::Path) -> Motor {
+        let depo = Depo::ac(&dir.join("karakol.db")).unwrap();
+        let mut cfg = Yapilandirma::default();
+        cfg.zamanlayici.ardisik_hata_uyarisi = 100;
+        let kaynak = Arc::new(SahteKaynak {
+            ad: "hedef".to_owned(),
+            sonuclar: Mutex::new(vec![
+                Ok(Durum::yeni("ok", "Çalışıyor", DurumSinifi::Saglikli)),
+                Ok(Durum::yeni("bosta", "BOŞTA", DurumSinifi::Kritik)),
+                Ok(Durum::yeni("ok", "Çalışıyor", DurumSinifi::Saglikli)),
+                Ok(Durum::yeni("ok", "Çalışıyor", DurumSinifi::Saglikli)),
+            ]),
+        });
+        Motor::yeni(
+            Arc::new(cfg),
+            vec![KayitliKaynak {
+                kaynak,
+                aralik: StdDuration::from_secs(30),
+                onay_sayisi: 1,
+            }],
+            depo,
+            dagitici,
+        )
+    }
+
+    #[tokio::test]
+    async fn kalici_bildirim_hatasi_kuyrugu_tikamaz() {
+        let dir = tempdir().unwrap();
+        let dagitici = HataliDagitici::yeni("BOŞTA", true);
+        let motor = hata_motoru(dagitici.clone(), dir.path());
+        let t0 = Utc::now();
+
+        // 1. İlk tespit: bildirim yok.
+        motor.tek_kontrol("hedef", t0).await.unwrap();
+        // 2. "BOŞTA" geçişi: kanal kalıcı hata verir (ör. 404), satır düşürülür.
+        motor.tek_kontrol("hedef", t0).await.unwrap();
+        assert_eq!(dagitici.denemeler.load(Ordering::Relaxed), 1);
+        assert!(
+            motor
+                .depo
+                .lock()
+                .unwrap()
+                .siradaki_bildirim("hedef", "sahte")
+                .unwrap()
+                .is_none(),
+            "kalıcı hatalı bildirim kuyrukta kalmamalı"
+        );
+
+        // 3. Sonraki geçiş artık bu kanala ulaşır (eskiden sonsuza dek bloklanırdı).
+        motor.tek_kontrol("hedef", t0).await.unwrap();
+        assert_eq!(
+            *dagitici.gonderilenler.lock().unwrap(),
+            ["BOŞTA -> Çalışıyor"]
+        );
+        // Bozuk satır bir daha denenmedi.
+        assert_eq!(dagitici.denemeler.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn gecici_bildirim_hatasi_satiri_kuyrukta_tutar_ve_sirayi_korur() {
+        let dir = tempdir().unwrap();
+        let dagitici = HataliDagitici::yeni("BOŞTA", false);
+        let motor = hata_motoru(dagitici.clone(), dir.path());
+        let t0 = Utc::now();
+
+        motor.tek_kontrol("hedef", t0).await.unwrap();
+        motor.tek_kontrol("hedef", t0).await.unwrap();
+        // Geçici hata: satır kalır, sonraki tur yeniden denenir.
+        assert!(
+            motor
+                .depo
+                .lock()
+                .unwrap()
+                .siradaki_bildirim("hedef", "sahte")
+                .unwrap()
+                .is_some()
+        );
+        // Yeni geçiş kuyruğa eklenir ama sıra bozulmaz: önce bozuk satır tekrar denenir.
+        motor.tek_kontrol("hedef", t0).await.unwrap();
+        assert_eq!(dagitici.denemeler.load(Ordering::Relaxed), 2);
+        assert!(dagitici.gonderilenler.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
