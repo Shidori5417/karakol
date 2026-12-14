@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
@@ -400,10 +401,31 @@ pub struct DisaAktarSonucu {
     pub html_yolu: PathBuf,
 }
 
+/// Hedefle aynı klasörde, süreç ve çağrıya özgü geçici dosya yolu üretir.
+///
+/// Sabit bir ad (`status.tmp`) iki eşzamanlı `export-status` çalışmasında birinin yarım yazılmış
+/// dosyasının diğerince yayınlanmasına yol açardı; PID + sayaç bunu önler. Aynı klasörde olması
+/// `rename`'in atomik kalmasını sağlar.
+fn gecici_yol(yol: &Path) -> PathBuf {
+    static SAYAC: AtomicU64 = AtomicU64::new(0);
+    let ad = yol
+        .file_name()
+        .map_or_else(|| "cikti".into(), |a| a.to_string_lossy().into_owned());
+    let n = SAYAC.fetch_add(1, Ordering::Relaxed);
+    yol.with_file_name(format!(".{ad}.{}.{n}.tmp", std::process::id()))
+}
+
 fn atomik_yaz(yol: &Path, icerik: &str) -> Result<()> {
-    let gecici = yol.with_extension("tmp");
-    std::fs::write(&gecici, icerik).with_context(|| format!("yazılamadı: {}", gecici.display()))?;
-    std::fs::rename(&gecici, yol).with_context(|| format!("taşınamadı: {}", yol.display()))
+    let gecici = gecici_yol(yol);
+    let sonuc = std::fs::write(&gecici, icerik)
+        .with_context(|| format!("yazılamadı: {}", gecici.display()))
+        .and_then(|()| {
+            std::fs::rename(&gecici, yol).with_context(|| format!("taşınamadı: {}", yol.display()))
+        });
+    if sonuc.is_err() {
+        let _ = std::fs::remove_file(&gecici);
+    }
+    sonuc
 }
 
 /// `cikti` klasörüne `status.json` ve `index.html` yazar (klasör yoksa oluşturulur).
@@ -427,4 +449,34 @@ pub fn disa_aktar(
         json_yolu,
         html_yolu,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gecici_yol_benzersiz_ve_hedefle_ayni_klasorde() {
+        let hedef = Path::new("cikti").join("status.json");
+        let a = gecici_yol(&hedef);
+        let b = gecici_yol(&hedef);
+        assert_ne!(a, b, "eşzamanlı yazımlar aynı geçici dosyayı paylaşmamalı");
+        assert_eq!(a.parent(), hedef.parent());
+        assert_ne!(a, hedef);
+        assert!(a.to_string_lossy().ends_with(".tmp"));
+    }
+
+    #[test]
+    fn atomik_yaz_icerigi_yazar_ve_gecici_dosya_birakmaz() {
+        let dir = tempfile::tempdir().unwrap();
+        let hedef = dir.path().join("status.json");
+        atomik_yaz(&hedef, "birinci").unwrap();
+        atomik_yaz(&hedef, "ikinci").unwrap();
+        assert_eq!(std::fs::read_to_string(&hedef).unwrap(), "ikinci");
+        let kalan: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(kalan, ["status.json"]);
+    }
 }
